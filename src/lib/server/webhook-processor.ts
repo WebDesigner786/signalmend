@@ -462,67 +462,98 @@ async function dispatchSlack(
   });
 
   for (const integration of integrations) {
-    if (await getSlackReference(incident.id, integration.id)) {
+    // Checking for an earlier alert and sending one is not atomic, so only the
+    // request that holds this lock may do both.
+    const lockKey = `incident:slack:${incident.id}:${integration.id}`;
+    const lockToken = randomUUID();
+    const acquired = await getRedisClient().set(
+      lockKey,
+      lockToken,
+      "EX",
+      INCIDENT_LOCK_TTL_SECONDS,
+      "NX",
+    );
+    if (acquired !== "OK") {
       continue;
     }
 
     try {
-      const reference = await sendIncidentAlert(integration, incident);
-      await prisma.auditLog.create({
-        data: {
-          workspaceId: job.workspaceId,
-          inboundWebhookId: job.endpointId,
-          incidentId: incident.id,
-          action: "integration_dispatched",
-          resourceType: "integration",
-          resourceId: integration.id,
-          metadata: {
-            provider: "slack",
-            channelId: reference.channelId,
-            messageTimestamp: reference.messageTimestamp,
-          },
-        },
-      });
-      console.info(
-        JSON.stringify({
-          level: "info",
-          event: "slack_incident_dispatched",
-          incidentId: incident.id,
-          integrationId: integration.id,
-        }),
-      );
-    } catch (error) {
-      const retryable = !(error instanceof SlackApiError) || error.retryable;
-      console.error(
-        JSON.stringify({
-          level: retryable ? "error" : "warn",
-          event: "slack_incident_dispatch_failed",
-          incidentId: incident.id,
-          integrationId: integration.id,
-          retryable,
-          message: error instanceof Error ? error.message : "unknown error",
-        }),
-      );
+      if (await getSlackReference(incident.id, integration.id)) {
+        continue;
+      }
 
-      if (!retryable) {
+      try {
+        const reference = await sendIncidentAlert(integration, incident);
         await prisma.auditLog.create({
           data: {
             workspaceId: job.workspaceId,
             inboundWebhookId: job.endpointId,
             incidentId: incident.id,
-            action: "integration_dispatch_failed",
+            action: "integration_dispatched",
             resourceType: "integration",
             resourceId: integration.id,
             metadata: {
               provider: "slack",
-              retryable: false,
-              reason: error instanceof Error ? error.message.slice(0, 1_000) : "unknown",
+              channelId: reference.channelId,
+              messageTimestamp: reference.messageTimestamp,
             },
           },
         });
-        continue;
+        console.info(
+          JSON.stringify({
+            level: "info",
+            event: "slack_incident_dispatched",
+            incidentId: incident.id,
+            integrationId: integration.id,
+          }),
+        );
+      } catch (error) {
+        const retryable = !(error instanceof SlackApiError) || error.retryable;
+        console.error(
+          JSON.stringify({
+            level: retryable ? "error" : "warn",
+            event: "slack_incident_dispatch_failed",
+            incidentId: incident.id,
+            integrationId: integration.id,
+            retryable,
+            message: error instanceof Error ? error.message : "unknown error",
+          }),
+        );
+
+        if (!retryable) {
+          await prisma.auditLog.create({
+            data: {
+              workspaceId: job.workspaceId,
+              inboundWebhookId: job.endpointId,
+              incidentId: incident.id,
+              action: "integration_dispatch_failed",
+              resourceType: "integration",
+              resourceId: integration.id,
+              metadata: {
+                provider: "slack",
+                retryable: false,
+                reason: error instanceof Error ? error.message.slice(0, 1_000) : "unknown",
+              },
+            },
+          });
+          continue;
+        }
+        throw error;
       }
-      throw error;
+    } finally {
+      try {
+        await releaseOwnedLock(lockKey, lockToken);
+      } catch (releaseError) {
+        console.error(
+          JSON.stringify({
+            level: "error",
+            event: "slack_dispatch_lock_release_failed",
+            incidentId: incident.id,
+            message:
+              releaseError instanceof Error ? releaseError.message : "unknown error",
+          }),
+        );
+      }
     }
   }
 }

@@ -138,3 +138,21 @@ describe("duplicate incidents", () => {
     });
   });
 });
+
+describe("Slack dispatch", () => {
+  const INTEGRATION = { id: "integration-1" };
+  const REFERENCE = { channelId: "C1", messageTimestamp: "1.1" };
+
+  it("posts one alert when two events for an incident overlap", async () => {
+    mocks.findIncident.mockResolvedValue(INCIDENT);
+    mocks.findIntegrations.mockResolvedValue([INTEGRATION]);
+    mocks.sendAlert.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(REFERENCE), 10)),
+    );
+
+    await Promise.all([run({ status: "down" }), run({ status: "down" })]);
+
+    expect(mocks.sendAlert).toHaveBeenCalledTimes(1);
+    expect(redis.store.size).toBe(0);
+  });
+});
