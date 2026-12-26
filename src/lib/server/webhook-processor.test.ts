@@ -97,6 +97,17 @@ describe("rule matching", () => {
 
     expect(mocks.createIncident).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["constructor", "__proto__", "status.constructor"])(
+    "does not find inherited properties at %s",
+    async (path) => {
+      mocks.findRules.mockResolvedValue([rule("rule-1", { all: [{ path, operator: "exists" }] })]);
+
+      await run({ status: {} });
+
+      expect(mocks.createIncident).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("duplicate incidents", () => {

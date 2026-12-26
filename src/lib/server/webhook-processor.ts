@@ -130,7 +130,8 @@ function getPathValue(payload: JsonValue, path: string): JsonValue | undefined {
     if (!current || typeof current !== "object" || Array.isArray(current)) {
       return undefined;
     }
-    current = current[segment];
+    // Own properties only, so "constructor" or "__proto__" cannot match.
+    current = Object.hasOwn(current, segment) ? current[segment] : undefined;
   }
   return current;
 }
