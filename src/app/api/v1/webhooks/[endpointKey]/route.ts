@@ -8,7 +8,8 @@ import {
 } from "../../../../../middleware/quotaEnforcer";
 import { processWebhookInline } from "../../../../../lib/server/webhook-processor";
 import { decryptSecret, verifyHmacSignature } from "../../../../../utils/crypto";
-import { getRedisClient, type JsonValue, type WebhookProcessingJob } from "../../../../../utils/redis";
+import { isJsonValue } from "../../../../../utils/json";
+import { getRedisClient, type WebhookProcessingJob } from "../../../../../utils/redis";
 import { prisma } from "../../../../../utils/prisma";
 
 export const runtime = "nodejs";
@@ -37,30 +38,6 @@ function jsonError(error: string, status: number, extra?: Record<string, unknown
     { error, ...extra },
     { status, headers: { "cache-control": "no-store" } },
   );
-}
-
-function isJsonValue(value: unknown): value is JsonValue {
-  const pending: unknown[] = [value];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current === null || typeof current === "string" || typeof current === "boolean") {
-      continue;
-    }
-    if (typeof current === "number") {
-      if (!Number.isFinite(current)) return false;
-      continue;
-    }
-    if (Array.isArray(current)) {
-      pending.push(...current);
-      continue;
-    }
-    if (typeof current === "object") {
-      pending.push(...Object.values(current));
-      continue;
-    }
-    return false;
-  }
-  return true;
 }
 
 function rateLimitForTier(tier: "free" | "pro" | "enterprise"): number {

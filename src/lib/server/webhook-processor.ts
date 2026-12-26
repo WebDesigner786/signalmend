@@ -18,6 +18,7 @@ import {
   type WebhookProcessingJob,
 } from "../../utils/redis";
 import { prisma } from "../../utils/prisma";
+import { isJsonValue } from "../../utils/json";
 
 const INCIDENT_LOCK_TTL_SECONDS = 60;
 
@@ -65,40 +66,6 @@ export class IncidentLockBusyError extends Error {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isJsonValue(value: unknown): value is JsonValue {
-  const pending: unknown[] = [value];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (
-      current === null ||
-      typeof current === "string" ||
-      typeof current === "boolean"
-    ) {
-      continue;
-    }
-    if (typeof current === "number") {
-      if (!Number.isFinite(current)) {
-        return false;
-      }
-      continue;
-    }
-    if (Array.isArray(current)) {
-      for (const entry of current) {
-        pending.push(entry);
-      }
-      continue;
-    }
-    if (isRecord(current)) {
-      for (const entry of Object.values(current)) {
-        pending.push(entry);
-      }
-      continue;
-    }
-    return false;
-  }
-  return true;
 }
 
 function parseRuleExpression(value: unknown, depth = 0): RuleExpression | null {
