@@ -228,7 +228,7 @@ The following blueprint goals are not yet implemented end to end:
 
 The repository currently has no checked-in `public/` asset directory,
 `Dockerfile`, or Compose file. The landing artwork is built from markup, CSS,
-and `lucide-react` icons. `info.txt` contains a Docker build sketch, but it is
+and `lucide-react` icons. `docs/dockerfile-example.txt` contains a Docker build sketch, but it is
 not a Dockerfile and uses Node 20, while `package.json` declares Node 22; the
 sketch also assumes Next standalone output that is not configured in
 `next.config.ts`.

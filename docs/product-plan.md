@@ -1,3 +1,5 @@
+Early product plan. It is not a description of what the code does today; see the README for that.
+
 # PRODUCT REQUIREMENT DOCUMENT (PRD) & TECHNICAL ARCHITECTURE BLUEPRINT
 # Project: Automated Incident Response & Webhook Engine (SignalMend)
 # Author: Principal Product Manager & Enterprise Software Architect
