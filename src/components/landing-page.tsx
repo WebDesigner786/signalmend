@@ -47,7 +47,7 @@ const plans = [
     name: "Developer",
     price: "Free",
     description: "For side projects and your first production signals.",
-    features: ["1,000 webhooks in total", "2 signed endpoints", "30 requests / minute", "Slack incident alerts"],
+    features: ["1,000 webhooks total", "2 signed endpoints", "30 requests / minute", "Slack incident alerts"],
     action: "Start for free",
   },
   {
