@@ -132,6 +132,20 @@ describe("webhook route", () => {
     expect(mocks.reserveUsage).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a confirmed reservation when releasing the lock fails too", async () => {
+    mocks.processWebhook.mockImplementationOnce(async () => {
+      vi.spyOn(redis, "eval").mockRejectedValueOnce(new Error("Redis is down"));
+      throw new Error("Slack is down");
+    });
+
+    const failed = await send('{"a":1}');
+    const retried = await send('{"a":1}');
+
+    expect(failed.status).toBe(503);
+    expect(retried.status).toBe(200);
+    expect(mocks.reserveUsage).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects a content type other than JSON", async () => {
     const response = await send('{"a":1}', { "content-type": "text/plain" });
 

@@ -19,9 +19,11 @@ promise that every planned feature is live.
 4. Apply the workspace rate limit.
 5. Lock on a hash of endpoint and body: a processed repeat gets 202, one that
    is not confirmed yet gets 409 with `retry-after`.
-6. Reserve monthly quota and, while any remain, one automation credit.
+6. Reserve monthly quota and one automation credit. A free account gets 402 once
+   its 1,000 credits are used up; they are not refilled.
 7. Take the first matching rule, then create or deduplicate the incident.
-8. Post to Slack, mark the event processed and answer 200.
+8. Post to Slack, mark the event processed and answer 200. If another request is
+   still posting the same alert, answer 500 so the sender retries.
 
 ## Try it locally
 

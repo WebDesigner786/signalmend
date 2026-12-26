@@ -186,9 +186,27 @@ describe("Slack dispatch", () => {
       () => new Promise((resolve) => setTimeout(() => resolve(REFERENCE), 10)),
     );
 
-    await Promise.all([run({ status: "down" }), run({ status: "down" })]);
+    const results = await Promise.allSettled([run({ status: "down" }), run({ status: "down" })]);
 
+    // The second request cannot know yet whether the alert arrives, so it has to retry.
+    expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(mocks.sendAlert).toHaveBeenCalledTimes(1);
+    expect(redis.store.size).toBe(0);
+  });
+
+  it("reports no success when the overlapping Slack send fails", async () => {
+    mocks.findIncident.mockResolvedValue(INCIDENT);
+    mocks.findIntegrations.mockResolvedValue([INTEGRATION]);
+    mocks.sendAlert.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) =>
+          setTimeout(() => reject(new SlackApiError("rate limited", true)), 10),
+        ),
+    );
+
+    const results = await Promise.allSettled([run({ status: "down" }), run({ status: "down" })]);
+
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
     expect(redis.store.size).toBe(0);
   });
 

@@ -474,7 +474,13 @@ async function dispatchSlack(
       "NX",
     );
     if (acquired !== "OK") {
-      continue;
+      if (await getSlackReference(incident.id, integration.id)) {
+        continue;
+      }
+      // The other request may still fail, so this one must not report success.
+      throw new IncidentLockBusyError(
+        `Slack alert for incident ${incident.id} is being sent by another request`,
+      );
     }
 
     try {
