@@ -1,0 +1,99 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createFakeRedis } from "../../test/fake-redis";
+import type { JsonValue } from "../../utils/redis";
+import { processWebhookInline } from "./webhook-processor";
+
+const mocks = vi.hoisted(() => ({
+  findRules: vi.fn(),
+  findIncident: vi.fn(),
+  createIncident: vi.fn(),
+  updateIncident: vi.fn(),
+  createAuditLog: vi.fn(),
+  findAuditLog: vi.fn(),
+  findIntegrations: vi.fn(),
+  sendAlert: vi.fn(),
+  redis: undefined as unknown,
+}));
+
+vi.mock("../../utils/prisma", () => {
+  const prisma = {
+    incidentRule: { findMany: mocks.findRules },
+    incident: {
+      findFirst: mocks.findIncident,
+      create: mocks.createIncident,
+      update: mocks.updateIncident,
+    },
+    auditLog: { create: mocks.createAuditLog, findFirst: mocks.findAuditLog },
+    integration: { findMany: mocks.findIntegrations },
+    // Supports both forms: a list of queries and an interactive callback.
+    $transaction: async (work: unknown) =>
+      typeof work === "function" ? work(prisma) : Promise.all(work as unknown[]),
+  };
+  return { prisma };
+});
+vi.mock("../../utils/redis", () => ({
+  getRedisClient: () => mocks.redis,
+}));
+vi.mock("../../integrations/slack", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../integrations/slack")>()),
+  sendIncidentAlert: mocks.sendAlert,
+}));
+
+const INCIDENT = { id: "incident-1" };
+const ALWAYS = { path: "status", operator: "exists" };
+
+let redis: ReturnType<typeof createFakeRedis>;
+
+function rule(id: string, conditions: unknown) {
+  return { id, name: id, conditions, actions: {}, severity: null };
+}
+
+function run(payload: JsonValue) {
+  return processWebhookInline({
+    eventId: "event-1",
+    endpointId: "endpoint-1",
+    endpointKey: "key-1",
+    endpointName: "Build alerts",
+    workspaceId: "workspace-1",
+    receivedAt: "2026-01-15T10:00:00.000Z",
+    rawBody: "",
+    payload,
+  });
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  redis = createFakeRedis();
+  mocks.redis = redis;
+  mocks.findRules.mockResolvedValue([rule("rule-1", { all: [ALWAYS] })]);
+  mocks.findIncident.mockResolvedValue(null);
+  mocks.createIncident.mockResolvedValue(INCIDENT);
+  mocks.findIntegrations.mockResolvedValue([]);
+});
+
+describe("rule matching", () => {
+  const both = {
+    all: [{ path: "env", operator: "eq", value: "prod" }],
+    any: [{ path: "level", operator: "eq", value: "error" }],
+  };
+
+  it("needs both groups to hold when a rule has all and any", async () => {
+    mocks.findRules.mockResolvedValue([rule("rule-1", both)]);
+
+    await run({ env: "prod", level: "debug" });
+
+    expect(mocks.createIncident).not.toHaveBeenCalled();
+  });
+
+  it("matches when both all and any hold", async () => {
+    mocks.findRules.mockResolvedValue([rule("rule-1", both)]);
+
+    await run({ env: "prod", level: "error" });
+
+    expect(mocks.createIncident).toHaveBeenCalledTimes(1);
+  });
+});

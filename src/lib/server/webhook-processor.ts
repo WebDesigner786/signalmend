@@ -186,13 +186,15 @@ function matchesExpression(
     );
   }
 
-  if (expression.all) {
-    return expression.all.every((entry) => matchesExpression(entry, payload));
+  if (!expression.all && !expression.any) {
+    return false;
   }
-  if (expression.any) {
-    return expression.any.some((entry) => matchesExpression(entry, payload));
-  }
-  return false;
+  // A group may carry both lists; each list that is present must hold.
+  const allHold =
+    expression.all?.every((entry) => matchesExpression(entry, payload)) ?? true;
+  const anyHolds =
+    expression.any?.some((entry) => matchesExpression(entry, payload)) ?? true;
+  return allHold && anyHolds;
 }
 
 function parseRuleActions(actions: Prisma.JsonValue): RuleActions {
