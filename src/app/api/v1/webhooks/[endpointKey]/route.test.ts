@@ -73,4 +73,36 @@ describe("webhook route", () => {
 
     expect(response.status).toBe(200);
   });
+
+  it("answers 409 while the first attempt is still running", async () => {
+    let finish = () => {};
+    mocks.processWebhook.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    const first = send('{"a":1}');
+    await vi.waitFor(() => expect(mocks.processWebhook).toHaveBeenCalled());
+
+    const second = await send('{"a":1}');
+    finish();
+
+    expect(second.status).toBe(409);
+    expect(second.headers.get("retry-after")).toBe("10");
+    expect((await first).status).toBe(200);
+  });
+
+  it("answers 202 duplicate once the event has been processed", async () => {
+    await send('{"a":1}');
+
+    const response = await send('{"a":1}');
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ status: "duplicate" });
+    expect(mocks.processWebhook).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 409 when the lock disappears before it can be read", async () => {
+    vi.spyOn(redis, "set").mockResolvedValueOnce(null);
+
+    const response = await send('{"a":1}');
+
+    expect(response.status).toBe(409);
+  });
 });

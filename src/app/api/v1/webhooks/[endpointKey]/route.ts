@@ -249,9 +249,21 @@ export async function POST(
       "NX",
     );
     if (lock !== "OK") {
+      // The key holds "processed" after success and a random token while an
+      // attempt is running. It can also expire or be released before this read;
+      // then nothing is confirmed, so the sender has to retry.
+      if ((await getRedisClient().get(idempotencyKey)) === "processed") {
+        return NextResponse.json(
+          { success: true, status: "duplicate", event_id: digest },
+          { status: 202, headers: { "cache-control": "no-store" } },
+        );
+      }
       return NextResponse.json(
-        { success: true, status: "duplicate", event_id: digest },
-        { status: 202, headers: { "cache-control": "no-store" } },
+        { error: "This event is not confirmed as processed yet, retry later", event_id: digest },
+        {
+          status: 409,
+          headers: { "cache-control": "no-store", "retry-after": String(maxDuration) },
+        },
       );
     }
 
