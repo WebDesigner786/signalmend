@@ -11,6 +11,42 @@ production operations described in the product blueprint are not yet connected
 end to end. This README describes the code currently in the repository, not a
 promise that every planned feature is live.
 
+## How a webhook is processed
+
+1. Check the content type, the 1 MB size limit and that the body is JSON.
+2. Find the active endpoint and its tenant.
+3. Verify the HMAC signature, if the endpoint requires one.
+4. Apply the workspace rate limit.
+5. Lock on a hash of endpoint and body: a processed repeat gets 202, one that
+   is not confirmed yet gets 409 with `retry-after`.
+6. Reserve monthly quota and, while any remain, one automation credit.
+7. Take the first matching rule, then create or deduplicate the incident.
+8. Post to Slack, mark the event processed and answer 200.
+
+## Try it locally
+
+With the app running (see [Local development](#local-development)), sign up,
+create an endpoint that requires a signature (header `x-signature`), and add a
+rule such as `title` exists. Save this as `send.mjs`:
+
+```js
+import { createHmac } from "node:crypto";
+
+const [endpointKey, secret] = process.argv.slice(2);
+const body = JSON.stringify({ title: "Test alert", severity: "critical" });
+const signature = createHmac("sha256", secret).update(body).digest("hex");
+
+const response = await fetch(`http://localhost:3000/api/v1/webhooks/${endpointKey}`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-signature": `sha256=${signature}` },
+  body,
+});
+console.log(response.status, await response.text());
+```
+
+Then run `node send.mjs <endpointKey> <signingSecret>`. Running it a second time
+with the same values returns `202` with status `duplicate`.
+
 ## What is implemented
 
 ### Public site
@@ -50,6 +86,9 @@ promise that every planned feature is live.
   severity, title, and notification destination settings.
 - Dashboard APIs validate request data and workspace access, and return
   paginated/filterable incident data and workspace metrics.
+- Creating or updating endpoints, rotating secrets and creating rules requires
+  the workspace owner or an admin. Members can read. There is no invite flow
+  yet.
 
 ### Webhook and incident processing
 
@@ -160,6 +199,8 @@ The following blueprint goals are not yet implemented end to end:
 
 - **External dashboard authentication:** issue and rotate bearer JWTs only if
   external API clients need them; the browser dashboard uses NextAuth.
+- **Slack button permissions:** anyone who can see an alert in its Slack
+  channel can press its buttons.
 - **Slack operations:** configure Slack's interactivity request URL and verify
   acknowledge/resolve/silence updates end to end in a staging workspace.
 - **Durable asynchronous processing:** enqueue webhook jobs, run workers, add
