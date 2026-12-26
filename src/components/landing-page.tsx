@@ -47,7 +47,7 @@ const plans = [
     name: "Developer",
     price: "Free",
     description: "For side projects and your first production signals.",
-    features: ["1,000 webhooks / month", "2 signed endpoints", "30 requests / minute", "Slack incident alerts"],
+    features: ["1,000 webhooks in total", "2 signed endpoints", "30 requests / minute", "Slack incident alerts"],
     action: "Start for free",
   },
   {
@@ -63,7 +63,7 @@ const plans = [
     name: "Enterprise",
     price: "$79",
     cadence: "/ month",
-    description: "For high-volume operations and longer audit windows.",
+    description: "For the highest webhook, endpoint and rate limits.",
     features: ["500,000 webhooks / month", "Unlimited endpoints", "3,000 requests / minute", "Incident routing rules"],
     action: "Talk to us",
   },
@@ -235,7 +235,7 @@ export default function LandingPage() {
           </div>
           <div className="sm-flow-step">
             <span className="sm-flow-icon sm-flow-orange"><Database size={19} /></span>
-            <div><span className="sm-flow-label">04 / REMEMBER</span><strong>Every action leaves a trail</strong><small>Keep a searchable record for your next review.</small></div>
+            <div><span className="sm-flow-label">04 / REMEMBER</span><strong>Incidents leave a trail</strong><small>Incidents and audit records are stored.</small></div>
             <span className="sm-flow-check"><Check size={13} /></span>
           </div>
         </div>
@@ -251,12 +251,12 @@ export default function LandingPage() {
         <div className="sm-section-heading">
           <span className="sm-section-kicker">STRAIGHTFORWARD BY DESIGN</span>
           <h2>Room to grow.<br /><span>No enterprise tax.</span></h2>
-          <p>Start free, then scale your incident coverage when your team is ready.</p>
+          <p>This is an early version. Paid plans are not open yet.</p>
         </div>
         <div className="sm-pricing-grid">
           {plans.map((plan) => (
             <article className={`sm-plan${plan.featured ? " sm-plan-featured" : ""}`} key={plan.name}>
-              {plan.featured && <span className="sm-plan-badge">MOST POPULAR</span>}
+              {plan.featured && <span className="sm-plan-badge">FEATURED</span>}
               <span className="sm-plan-name">{plan.name}</span>
               <div className="sm-plan-price">{plan.price}<small>{plan.cadence ?? ""}</small></div>
               <p>{plan.description}</p>
