@@ -403,6 +403,7 @@ async function resolveIncident(
     ) {
       const existing = await findExisting();
       if (existing) {
+        await recordDuplicate(existing);
         return { incident: existing, isDuplicate: true };
       }
     }

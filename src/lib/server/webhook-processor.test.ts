@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeRedis } from "../../test/fake-redis";
@@ -95,5 +96,34 @@ describe("rule matching", () => {
     await run({ env: "prod", level: "error" });
 
     expect(mocks.createIncident).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("duplicate incidents", () => {
+  it("counts a duplicate found through the unique constraint", async () => {
+    // Nothing exists at the three early checks, then the insert collides.
+    mocks.findIncident
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(INCIDENT);
+    mocks.createIncident.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+        code: "P2002",
+        clientVersion: "test",
+      }),
+    );
+
+    await run({ status: "down" });
+
+    expect(mocks.updateIncident).toHaveBeenCalledWith({
+      where: { id: "incident-1" },
+      data: {
+        duplicateCount: { increment: 1 },
+        lastSeenAt: new Date("2026-01-15T10:00:00.000Z"),
+      },
+    });
+    expect(mocks.createAuditLog).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: "duplicate_incident_suppressed" }),
+    });
   });
 });
