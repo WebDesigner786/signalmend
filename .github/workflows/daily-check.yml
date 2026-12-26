@@ -1,0 +1,25 @@
+name: Daily check
+
+# Sends one event to an endpoint that does not exist. A 404 proves that the app
+# answers and that it reached the database. The query also keeps the free
+# database from being paused for inactivity.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Expect 404 for an unknown endpoint
+        run: |
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --retry 3 --retry-delay 20 --max-time 30 \
+            --request POST --header 'content-type: application/json' --data '{"check":true}' \
+            https://signalmend-mu.vercel.app/api/v1/webhooks/daily-check)
+          echo "status $status"
+          test "$status" = 404
