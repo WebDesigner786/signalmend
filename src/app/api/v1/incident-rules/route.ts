@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getDashboardRequestContext } from "../../../../lib/server/dashboard-request";
+import { requireWorkspaceAdmin } from "../../../../lib/server/workspace-admin";
 import { prisma } from "../../../../utils/prisma";
 
 export const runtime = "nodejs";
@@ -104,6 +105,9 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
+    const forbidden = await requireWorkspaceAdmin(context.identity.userId, context.workspace.id);
+    if (forbidden) return forbidden;
+
     const rule = await prisma.incidentRule.create({
       data: {
         workspaceId: context.workspace.id,

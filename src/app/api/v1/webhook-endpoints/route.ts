@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getDashboardRequestContext } from "../../../../lib/server/dashboard-request";
+import { requireWorkspaceAdmin } from "../../../../lib/server/workspace-admin";
 import { encryptSecret } from "../../../../utils/crypto";
 import { prisma } from "../../../../utils/prisma";
 
@@ -98,6 +99,9 @@ export async function POST(request: Request): Promise<NextResponse> {
   const endpointKey = randomBytes(24).toString("base64url");
   const secret = randomBytes(32).toString("base64url");
   try {
+    const forbidden = await requireWorkspaceAdmin(context.identity.userId, context.workspace.id);
+    if (forbidden) return forbidden;
+
     const endpoint = await prisma.$transaction(
       async (transaction) => {
         if (Number.isFinite(endpointLimit)) {

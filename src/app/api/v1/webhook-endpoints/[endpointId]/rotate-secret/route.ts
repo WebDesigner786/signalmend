@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getDashboardRequestContext } from "../../../../../../lib/server/dashboard-request";
+import { requireWorkspaceAdmin } from "../../../../../../lib/server/workspace-admin";
 import { encryptSecret } from "../../../../../../utils/crypto";
 import { prisma } from "../../../../../../utils/prisma";
 
@@ -25,6 +26,9 @@ export async function POST(
 
   const secret = randomBytes(32).toString("base64url");
   try {
+    const forbidden = await requireWorkspaceAdmin(context.identity.userId, context.workspace.id);
+    if (forbidden) return forbidden;
+
     const updated = await prisma.inboundWebhook.updateMany({
       where: { id: endpointId, workspaceId: context.workspace.id },
       data: { secretKeyEncrypted: encryptSecret(secret) },

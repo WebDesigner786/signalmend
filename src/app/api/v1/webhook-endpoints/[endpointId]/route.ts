@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getDashboardRequestContext } from "../../../../../lib/server/dashboard-request";
+import { requireWorkspaceAdmin } from "../../../../../lib/server/workspace-admin";
 import { prisma } from "../../../../../utils/prisma";
 
 export const runtime = "nodejs";
@@ -60,6 +61,9 @@ export async function PATCH(
   }
 
   try {
+    const forbidden = await requireWorkspaceAdmin(context.identity.userId, context.workspace.id);
+    if (forbidden) return forbidden;
+
     const existing = await prisma.inboundWebhook.findFirst({
       where: { id: endpointId, workspaceId: context.workspace.id },
       select: { id: true, secretKeyEncrypted: true },
