@@ -1,6 +1,8 @@
+import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeRedis } from "../../../../../test/fake-redis";
+import { encryptSecret } from "../../../../../utils/crypto";
 import { POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
@@ -49,6 +51,7 @@ let redis: ReturnType<typeof createFakeRedis>;
 beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.stubEnv("ENCRYPTION_SECRET", "test-encryption-secret-with-32-bytes-or-more");
   redis = createFakeRedis();
   mocks.redis = redis;
   mocks.findEndpoint.mockResolvedValue(ENDPOINT);
@@ -127,5 +130,109 @@ describe("webhook route", () => {
     expect(failed.status).toBe(500);
     expect(retried.status).toBe(200);
     expect(mocks.reserveUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a content type other than JSON", async () => {
+    const response = await send('{"a":1}', { "content-type": "text/plain" });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects invalid JSON", async () => {
+    const response = await send("{not json");
+
+    expect(response.status).toBe(400);
+  });
+
+  it.each([
+    ["declares", "{}", { "content-length": "1048577" }],
+    ["sends", `"${"x".repeat(1_048_576)}"`, {}],
+  ])("answers 413 when the sender %s more than 1 MB", async (_name, body, headers) => {
+    const response = await send(body, headers as Record<string, string>);
+
+    expect(response.status).toBe(413);
+    expect(mocks.findEndpoint).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["unknown", null],
+    ["inactive", { ...ENDPOINT, isActive: false }],
+  ])("answers 404 for an %s endpoint", async (_name, endpoint) => {
+    mocks.findEndpoint.mockResolvedValue(endpoint);
+
+    const response = await send('{"a":1}');
+
+    expect(response.status).toBe(404);
+  });
+
+  it("answers 429 above the free tier rate limit", async () => {
+    redis.store.set("webhook:rate:workspace-1", "30");
+
+    const response = await send('{"a":1}');
+
+    expect(response.status).toBe(429);
+    expect(mocks.processWebhook).not.toHaveBeenCalled();
+  });
+
+  it("releases both locks when the quota is used up", async () => {
+    mocks.reserveUsage.mockResolvedValue({ allowed: false, denial: "monthly_quota" });
+
+    const response = await send('{"a":1}');
+
+    expect(response.status).toBe(429);
+    expect([...redis.store.keys()]).toEqual(["webhook:rate:workspace-1"]);
+  });
+
+  it("releases the processing lock and answers 500 when processing fails", async () => {
+    mocks.processWebhook.mockRejectedValue(new Error("Slack is down"));
+
+    const response = await send('{"a":1}');
+
+    expect(response.status).toBe(500);
+    expect([...redis.store.keys()].filter((key) => key.includes("idempotency"))).toEqual([]);
+  });
+
+  it("processes an event and marks it as processed", async () => {
+    const response = await send('{"a":1}');
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "processed" });
+    expect(mocks.processWebhook).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "workspace-1", payload: { a: 1 } }),
+    );
+    expect([...redis.store.values()]).toContain("processed");
+  });
+});
+
+describe("webhook route with a required signature", () => {
+  const SECRET = "endpoint-signing-secret";
+  const BODY = '{"a":1}';
+  const signature = createHmac("sha256", SECRET).update(BODY).digest("hex");
+
+  beforeEach(() => {
+    mocks.findEndpoint.mockResolvedValue({
+      ...ENDPOINT,
+      requireSignature: true,
+      secretKeyEncrypted: encryptSecret(SECRET),
+    });
+  });
+
+  it.each([
+    ["no", {}],
+    ["a wrong", { "x-signature": "0".repeat(64) }],
+  ])("answers 401 for %s signature and records it", async (_name, headers) => {
+    const response = await send(BODY, headers as Record<string, string>);
+
+    expect(response.status).toBe(401);
+    expect(mocks.processWebhook).not.toHaveBeenCalled();
+    expect(mocks.createAuditLog).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: "security_rejection" }),
+    });
+  });
+
+  it.each([signature, `sha256=${signature}`])("accepts %s", async (value) => {
+    const response = await send(BODY, { "x-signature": value });
+
+    expect(response.status).toBe(200);
   });
 });

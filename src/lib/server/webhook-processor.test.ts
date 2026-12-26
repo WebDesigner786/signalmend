@@ -1,9 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SlackApiError } from "../../integrations/slack";
 import { createFakeRedis } from "../../test/fake-redis";
 import type { JsonValue } from "../../utils/redis";
-import { processWebhookInline } from "./webhook-processor";
+import { IncidentLockBusyError, processWebhookInline } from "./webhook-processor";
 
 const mocks = vi.hoisted(() => ({
   findRules: vi.fn(),
@@ -98,6 +99,24 @@ describe("rule matching", () => {
     expect(mocks.createIncident).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the first matching rule in priority order", async () => {
+    mocks.findRules.mockResolvedValue([
+      rule("skipped", { all: [{ path: "missing", operator: "exists" }] }),
+      rule("first", { all: [ALWAYS] }),
+      rule("second", { all: [ALWAYS] }),
+    ]);
+
+    await run({ status: "down" });
+
+    expect(mocks.findRules).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: [{ priority: "asc" }, { createdAt: "asc" }] }),
+    );
+    expect(mocks.createIncident).toHaveBeenCalledTimes(1);
+    expect(mocks.createIncident).toHaveBeenCalledWith({
+      data: expect.objectContaining({ incidentRuleId: "first" }),
+    });
+  });
+
   it.each(["constructor", "__proto__", "status.constructor"])(
     "does not find inherited properties at %s",
     async (path) => {
@@ -111,6 +130,23 @@ describe("rule matching", () => {
 });
 
 describe("duplicate incidents", () => {
+  it("creates one incident and counts the repeat", async () => {
+    await run({ status: "down" });
+    mocks.findIncident.mockResolvedValue(INCIDENT);
+
+    await run({ status: "down" });
+
+    expect(mocks.createIncident).toHaveBeenCalledTimes(1);
+    expect(mocks.updateIncident).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails when another request holds the lock and no incident exists yet", async () => {
+    vi.spyOn(redis, "set").mockResolvedValueOnce(null);
+
+    await expect(run({ status: "down" })).rejects.toBeInstanceOf(IncidentLockBusyError);
+    expect(mocks.createIncident).not.toHaveBeenCalled();
+  });
+
   it("counts a duplicate found through the unique constraint", async () => {
     // Nothing exists at the three early checks, then the insert collides.
     mocks.findIncident
@@ -154,5 +190,23 @@ describe("Slack dispatch", () => {
 
     expect(mocks.sendAlert).toHaveBeenCalledTimes(1);
     expect(redis.store.size).toBe(0);
+  });
+
+  it("throws a retryable Slack error so the sender retries", async () => {
+    mocks.findIntegrations.mockResolvedValue([INTEGRATION]);
+    mocks.sendAlert.mockRejectedValue(new SlackApiError("rate limited", true));
+
+    await expect(run({ status: "down" })).rejects.toThrow("rate limited");
+    expect([...redis.store.keys()]).toEqual([]);
+  });
+
+  it("records a non-retryable Slack error and succeeds", async () => {
+    mocks.findIntegrations.mockResolvedValue([INTEGRATION]);
+    mocks.sendAlert.mockRejectedValue(new SlackApiError("channel_not_found", false));
+
+    await expect(run({ status: "down" })).resolves.toBeUndefined();
+    expect(mocks.createAuditLog).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: "integration_dispatch_failed" }),
+    });
   });
 });
