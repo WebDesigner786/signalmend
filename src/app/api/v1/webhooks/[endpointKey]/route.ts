@@ -222,6 +222,8 @@ export async function POST(
   const idempotencyToken = randomUUID();
   const quotaReservationKey = `webhook:quota-reservation:${endpoint.workspaceId}:${digest}`;
   const quotaReservationToken = randomUUID();
+  // True while this request holds the quota key but no usage has been recorded.
+  let quotaReservationUnconfirmed = false;
 
   try {
     const rateLimit = await getRedisClient().eval(
@@ -275,6 +277,7 @@ export async function POST(
       "NX",
     );
     if (quotaLock === "OK") {
+      quotaReservationUnconfirmed = true;
       const critical = getWebhookCriticality(rawBody);
       if (critical === null) {
         await getRedisClient().eval(
@@ -325,6 +328,7 @@ export async function POST(
           criticalGraceRequests: quota.criticalGraceRequests,
         });
       }
+      quotaReservationUnconfirmed = false;
     }
 
     const job: WebhookProcessingJob = {
@@ -376,6 +380,15 @@ export async function POST(
     );
   } catch (error) {
     try {
+      // Otherwise the sender's retry would find the key and skip the quota check.
+      if (quotaReservationUnconfirmed) {
+        await getRedisClient().eval(
+          compareAndDeleteScript,
+          1,
+          quotaReservationKey,
+          quotaReservationToken,
+        );
+      }
       await getRedisClient().eval(
         compareAndDeleteScript,
         1,
@@ -383,7 +396,7 @@ export async function POST(
         idempotencyToken,
       );
     } catch (releaseError) {
-      console.error("Failed to release webhook idempotency lock", releaseError);
+      console.error("Failed to release webhook locks", releaseError);
     }
     console.error("Webhook processing request failed", error);
     return jsonError("Webhook could not be processed", 503);

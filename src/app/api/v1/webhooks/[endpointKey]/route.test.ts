@@ -48,6 +48,7 @@ let redis: ReturnType<typeof createFakeRedis>;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => {});
   redis = createFakeRedis();
   mocks.redis = redis;
   mocks.findEndpoint.mockResolvedValue(ENDPOINT);
@@ -104,5 +105,27 @@ describe("webhook route", () => {
     const response = await send('{"a":1}');
 
     expect(response.status).toBe(409);
+  });
+
+  it("checks quota again on retry after the reservation threw", async () => {
+    mocks.reserveUsage.mockRejectedValueOnce(new Error("database is down"));
+
+    const failed = await send('{"a":1}');
+    const retried = await send('{"a":1}');
+
+    expect(failed.status).toBe(503);
+    expect(retried.status).toBe(200);
+    expect(mocks.reserveUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not charge a retry twice after the reservation was confirmed", async () => {
+    mocks.processWebhook.mockRejectedValueOnce(new Error("Slack is down"));
+
+    const failed = await send('{"a":1}');
+    const retried = await send('{"a":1}');
+
+    expect(failed.status).toBe(500);
+    expect(retried.status).toBe(200);
+    expect(mocks.reserveUsage).toHaveBeenCalledTimes(1);
   });
 });
